@@ -27,6 +27,43 @@ class AffiliateService
      */
     public function register(Merchant $merchant, string $email, string $name, float $commissionRate): Affiliate
     {
-        // TODO: Complete this method
+        // Check if email is already in use as merchant
+        if (User::where('email', $email)->where('type', User::TYPE_MERCHANT)->exists()) {
+            throw new AffiliateCreateException();
+        }
+
+        // Check if email is already in use as affiliate for this merchant
+        $existingAffiliate = User::where('email', $email)->where('type', User::TYPE_AFFILIATE)
+            ->whereHas('affiliate', function ($query) use ($merchant) {
+                $query->where('merchant_id', $merchant->id);
+            })->first();
+            
+        if ($existingAffiliate) {
+            return $existingAffiliate->affiliate;
+        }
+
+        // Create or get user
+        $user = User::firstOrCreate(
+            ['email' => $email],
+            [
+                'name' => $name,
+                'type' => User::TYPE_AFFILIATE
+            ]
+        );
+
+        // Create discount code
+        $discountData = $this->apiService->createDiscountCode($merchant);
+
+        // Create affiliate
+        $affiliate = $user->affiliate()->create([
+            'merchant_id' => $merchant->id,
+            'commission_rate' => $commissionRate,
+            'discount_code' => $discountData['code']
+        ]);
+
+        // Send email
+        Mail::send(new AffiliateCreated($affiliate));
+
+        return $affiliate;
     }
 }
